@@ -18,6 +18,18 @@ class ConverterTest {
     private val project = File("..").canonicalFile.parentFile
     private val keystore = File("src/test/resources/signing.p12")
 
+    @Test
+    fun navigationRenderersUseOnlyTheVirtualDisplayProducer() {
+        val renderer = File(project, "tools/navigation.dex").readBytes()
+        assertTrue(renderer.contentEquals(File("src/main/assets/navigation.dex").readBytes()))
+        // Check the shipped DEX method names, since the service is compiled separately.
+        val dex = renderer.toString(Charsets.ISO_8859_1)
+        assertTrue(dex.contains("createVirtualDisplay"))
+        assertTrue(dex.contains("disconnectSurface"))
+        assertFalse(dex.contains("lockHardwareCanvas"))
+        assertFalse(dex.contains("lockCanvas"))
+    }
+
     @Test(timeout = 180000)
     fun alignsNativeLibrariesTo16Kb() {
         val directory = Files.createTempDirectory("align").toFile()

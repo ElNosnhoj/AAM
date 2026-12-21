@@ -6,7 +6,6 @@ import android.app.Presentation;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -265,13 +264,14 @@ public class NavigationCarService extends CarAppService {
         @Override
         public void onSurfaceAvailable(SurfaceContainer container) {
             Surface surface = container.getSurface();
-            if (surface == null) return;
             parkedForKeyboard = false;
             mirror.attach(getCarContext(), surface, container.getWidth(), container.getHeight(), container.getDpi());
         }
 
         @Override
         public void onSurfaceDestroyed(SurfaceContainer container) {
+            // The session may outlive the surface while the keyboard is open.
+            mirror.disconnectSurface();
             if (keyboardOpen) {
                 parkedForKeyboard = true;
                 mirror.park();
@@ -414,12 +414,12 @@ public class NavigationCarService extends CarAppService {
         private static WeakReference<CarMirror> active;
         private VirtualDisplay display;
         private Presentation badge;
-        private Surface host;
+        private volatile Surface host;
         private Context appContext;
         private View touchLayer;
         private WindowManager touchWindows;
         private int touchLayerDisplay = Display.INVALID_DISPLAY;
-        private int displayId = Display.INVALID_DISPLAY;
+        private volatile int displayId = Display.INVALID_DISPLAY;
         private int carDisplay = Display.INVALID_DISPLAY;
         private String appPackage = "";
         private String component;
@@ -461,40 +461,68 @@ public class NavigationCarService extends CarAppService {
             appPackage = context.getPackageName();
             appContext = context.getApplicationContext();
             active = new WeakReference<>(this);
-            int safeWidth = Math.max(width, 1);
-            int safeHeight = Math.max(height, 1);
-            int safeDpi = dpi > 0 ? dpi : 160;
-            surfaceWidth = safeWidth;
-            surfaceHeight = safeHeight;
-            host = surface;
-            drawIcon(context);
-            if (display != null) {
-                display.setSurface(surface);
-                display.resize(safeWidth, safeHeight, safeDpi);
-                showIcon(context);
-                openWithShizuku(context);
+            if (surface == null || !surface.isValid() || width <= 0 || height <= 0) {
+                Log.w("AutoMakerNav", "Waiting for a valid car surface");
+                if (surface != null && surface != host) surface.release();
+                detach();
                 return;
             }
-            DisplayManager manager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
-            if (manager == null) return;
-            int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
+            int safeDpi = dpi > 0 ? dpi : 160;
+            surfaceWidth = width;
+            surfaceHeight = height;
+            // VirtualDisplay is the only producer. Even a single Canvas lock can
+            // leave the host buffer queue connected to a different producer.
             try {
-                display = manager.createVirtualDisplay(
-                        "AutoMakerNav", safeWidth, safeHeight, safeDpi, surface, flags | (1 << 6));
-            } catch (SecurityException error) {
-                Log.i("AutoMakerNav", "Touch flag was refused", error);
-                display = manager.createVirtualDisplay(
-                        "AutoMakerNav", safeWidth, safeHeight, safeDpi, surface, flags);
+                if (host != surface) {
+                    disconnectSurface();
+                    host = surface;
+                }
+                if (display != null) {
+                    display.resize(width, height, safeDpi);
+                    if (display.getSurface() != surface) display.setSurface(surface);
+                } else {
+                    DisplayManager manager = context.getSystemService(DisplayManager.class);
+                    if (manager != null) {
+                        int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+                                | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
+                        try {
+                            display = manager.createVirtualDisplay(
+                                    "AutoMakerNav", width, height, safeDpi, surface, flags | (1 << 6));
+                        } catch (SecurityException error) {
+                            Log.i("AutoMakerNav", "Touch flag was refused", error);
+                            display = manager.createVirtualDisplay(
+                                    "AutoMakerNav", width, height, safeDpi, surface, flags);
+                        }
+                    }
+                }
+            } catch (RuntimeException error) {
+                Log.w("AutoMakerNav", "Unable to attach the car surface", error);
+                detach();
+                return;
             }
             if (display == null || display.getDisplay() == null) {
                 Log.i("AutoMakerNav", "The car display was not created");
+                detach();
                 return;
             }
             displayId = display.getDisplay().getDisplayId();
             Log.i("AutoMakerNav", "Patched app display " + displayId + " flags " + display.getDisplay().getFlags());
             showIcon(context);
             openWithShizuku(context);
+        }
+
+        void disconnectSurface() {
+            Surface old = host;
+            host = null;
+            if (old == null) return;
+            try {
+                if (display != null) display.setSurface(null);
+            } catch (RuntimeException error) {
+                Log.w("AutoMakerNav", "Failed to disconnect car surface", error);
+                releaseDisplay();
+            } finally {
+                old.release();
+            }
         }
 
         void hold() {
@@ -548,13 +576,23 @@ public class NavigationCarService extends CarAppService {
                     }
                 }, "AutoMakerTouch").start();
             }
-            host = null;
+            disconnectSurface();
+            releaseDisplay();
+        }
+
+        private void releaseDisplay() {
             removeTouchLayer();
             dismissBadge();
             VirtualDisplay shown = display;
             display = null;
             displayId = Display.INVALID_DISPLAY;
-            if (shown != null) shown.release();
+            if (shown != null) {
+                try {
+                    shown.release();
+                } catch (RuntimeException error) {
+                    Log.w("AutoMakerNav", "Failed to release car display", error);
+                }
+            }
         }
 
         void placeTouchLayer(int sourceDisplay, Rect bounds) {
@@ -654,30 +692,6 @@ public class NavigationCarService extends CarAppService {
             }
         }
 
-        private void drawIcon(Context context) {
-            Surface target = host;
-            if (target == null || !target.isValid()) return;
-            try {
-                Drawable icon = context.getPackageManager().getApplicationIcon(context.getPackageName());
-                Canvas canvas;
-                try {
-                    canvas = target.lockHardwareCanvas();
-                } catch (RuntimeException ignored) {
-                    canvas = target.lockCanvas(null);
-                }
-                canvas.drawColor(Color.BLACK);
-                int size = Math.max(Math.min(canvas.getWidth(), canvas.getHeight()) / 3, 1);
-                int left = (canvas.getWidth() - size) / 2;
-                int top = (canvas.getHeight() - size) / 2;
-                icon.setBounds(left, top, left + size, top + size);
-                icon.draw(canvas);
-                target.unlockCanvasAndPost(canvas);
-                Log.i("AutoMakerNav", "App icon drawn");
-            } catch (Exception error) {
-                Log.i("AutoMakerNav", "The app icon could not be drawn", error);
-            }
-        }
-
         private void showIcon(Context context) {
             if (display == null || display.getDisplay() == null) return;
             try {
@@ -719,6 +733,7 @@ public class NavigationCarService extends CarAppService {
 
         private void openWithShizuku(Context context) {
             if (displayId == Display.INVALID_DISPLAY) return;
+            final Surface target = host;
             Intent launch = NavigationActivity.mainIntent(context);
             if (launch == null || launch.getComponent() == null) return;
             component = launch.getComponent().flattenToString();
@@ -728,7 +743,7 @@ public class NavigationCarService extends CarAppService {
                     try {
                         if (rootAvailable()) {
                             Log.i("AutoMakerNav", "Opening with root");
-                            runShell();
+                            runShell(target);
                             return;
                         }
                         long deadline = SystemClock.uptimeMillis() + 2000;
@@ -743,12 +758,12 @@ public class NavigationCarService extends CarAppService {
                             new Handler(Looper.getMainLooper()).post(new Runnable() {
                                 @Override
                                 public void run() {
-                                    requestShizuku();
+                                    if (isAttached(target)) requestShizuku();
                                 }
                             });
                             return;
                         }
-                        runShell();
+                        runShell(target);
                     } catch (Throwable error) {
                         Log.i("AutoMakerNav", "Could not open the patched app", error);
                     }
@@ -769,11 +784,13 @@ public class NavigationCarService extends CarAppService {
                         Log.i("AutoMakerNav", "Shizuku did not allow the patched app");
                         return;
                     }
+                    final Surface target = host;
+                    if (!isAttached(target)) return;
                     new Thread(new Runnable() {
                         @Override
                         public void run() {
                             try {
-                                runShell();
+                                runShell(target);
                             } catch (Throwable error) {
                                 Log.i("AutoMakerNav", "Shizuku could not open the patched app", error);
                             }
@@ -785,26 +802,35 @@ public class NavigationCarService extends CarAppService {
             Log.i("AutoMakerNav", "Asked Shizuku to allow the patched app");
         }
 
-        private void runShell() throws Exception {
-            String output = command("am", "start", "--user", "0", "--display", String.valueOf(displayId), "-n", component);
+        private boolean isAttached(Surface target) {
+            return target != null && target == host && target.isValid()
+                    && displayId != Display.INVALID_DISPLAY;
+        }
+
+        private void runShell(final Surface target) throws Exception {
+            final int launchDisplay = displayId;
+            if (!isAttached(target) || launchDisplay == Display.INVALID_DISPLAY) return;
+            String output = command("am", "start", "--user", "0", "--display", String.valueOf(launchDisplay), "-n", component);
             int task = -1;
             String moved = "";
             for (int attempt = 0; attempt < 3 && task < 0; attempt++) {
                 if (attempt > 0) Thread.sleep(400);
+                if (!isAttached(target)) return;
                 task = rootTaskId(shell("am stack list"), component);
             }
-            if (task >= 0) moved = shell("cmd activity display move-stack " + task + " " + displayId);
+            if (!isAttached(target)) return;
+            if (task >= 0) moved = shell("cmd activity display move-stack " + task + " " + launchDisplay);
             if (task >= 0 || output.contains("Starting:")) {
                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                     @Override
                     public void run() {
-                        dismissBadge();
+                        if (isAttached(target)) dismissBadge();
                     }
                 });
             }
             Log.i("AutoMakerNav", "Privileged launch: " + output + " task " + task + " " + moved);
             carDisplay = carDisplay(shell("dumpsys window windows"), surfaceWidth, surfaceHeight);
-            enableTouchBridge(appPackage);
+            if (isAttached(target)) enableTouchBridge(appPackage);
             Log.i("AutoMakerNav", "Car touch display " + carDisplay);
         }
 
