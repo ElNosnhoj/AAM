@@ -6,7 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
+import java.util.zip.Adler32
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -17,6 +20,21 @@ class ConverterTest {
     private val java = File("C:/Program Files/Java/jdk-17/bin/java.exe")
     private val project = File("..").canonicalFile.parentFile
     private val keystore = File("src/test/resources/signing.p12")
+
+    @Test
+    fun navigationObserverIsolation() {
+        val converter = PackageConverter(PackageConverter.signerFrom(keystore))
+        for (name in listOf("car", "lifecycle")) {
+            val original = File(project, "tools/$name.dex").readBytes()
+            val isolated = converter.isolateObserver(original)
+            assertEquals(original.size, isolated.size)
+            val strings = isolated.toString(Charsets.ISO_8859_1)
+            assertTrue(strings.contains("Landroidx/lifecycle/DefaultLifecycleObserveR;"))
+            assertFalse(strings.contains("Landroidx/lifecycle/DefaultLifecycleObserver;"))
+            val sum = Adler32().apply { update(isolated, 12, isolated.size - 12) }
+            assertEquals(sum.value.toInt(), ByteBuffer.wrap(isolated, 8, 4).order(ByteOrder.LITTLE_ENDIAN).int)
+        }
+    }
 
     @Test
     fun navigationRenderersUseOnlyTheVirtualDisplayProducer() {

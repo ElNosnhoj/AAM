@@ -730,8 +730,12 @@ class PackageConverter(private val signerFor: (packageName: String) -> ApkSigner
         val activityToAdd = activityDex?.takeUnless { zipContains(apkFile, "Landroidx/activity/OnBackPressedDispatcher;") }
         val shizukuToAdd = shizukuDex?.takeUnless { zipContains(apkFile, "Lrikka/shizuku/ShizukuProvider;") }
         if (navigationToAdd != null) addStoredDex(apkFile, navigationToAdd)
-        if (carToAdd != null) addStoredDex(apkFile, carToAdd)
-        if (lifecycleToAdd != null) addStoredDex(apkFile, lifecycleToAdd)
+        // A partially obfuscated AndroidX may retain the observer but rename the
+        // registry. The bundled registry needs its own observer interface.
+        val isolate = carToAdd != null && lifecycleToAdd != null &&
+            zipContains(apkFile, "Landroidx/lifecycle/DefaultLifecycleObserver;")
+        if (carToAdd != null) addStoredDex(apkFile, if (isolate) isolateObserver(carToAdd) else carToAdd)
+        if (lifecycleToAdd != null) addStoredDex(apkFile, if (isolate) isolateObserver(lifecycleToAdd) else lifecycleToAdd)
         if (archToAdd != null) addStoredDex(apkFile, archToAdd)
         if (activityToAdd != null) addStoredDex(apkFile, activityToAdd)
         if (shizukuToAdd != null) addStoredDex(apkFile, shizukuToAdd)
@@ -767,6 +771,21 @@ class PackageConverter(private val signerFor: (packageName: String) -> ApkSigner
                 index = indexOfBytes(out, from, index + 4)
             }
         }
+        return refreshDexHeader(out)
+    }
+
+    internal fun isolateObserver(dex: ByteArray): ByteArray {
+        // Same length and DEX string order in both shipped libraries.
+        val from = "Landroidx/lifecycle/DefaultLifecycleObserver;".encodeToByteArray()
+        val to = "Landroidx/lifecycle/DefaultLifecycleObserveR;".encodeToByteArray()
+        val index = indexOfBytes(dex, from, 0)
+        require(index >= 0) { "Missing lifecycle observer in bundled library" }
+        val out = dex.copyOf()
+        to.copyInto(out, index)
+        return refreshDexHeader(out)
+    }
+
+    private fun refreshDexHeader(out: ByteArray): ByteArray {
         val digest = MessageDigest.getInstance("SHA-1")
         digest.update(out, 32, out.size - 32)
         digest.digest().copyInto(out, 12)

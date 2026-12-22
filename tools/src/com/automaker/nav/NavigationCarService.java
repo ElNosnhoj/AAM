@@ -144,14 +144,17 @@ public class NavigationCarService extends CarAppService {
         if (mirror != null) mirror.offerKeyboard(text, inputType, password, force);
     }
 
+    private final ScreenTracker tracker = new ScreenTracker();
+
     @Override
     public void onCreate() {
         super.onCreate();
-        getApplication().registerActivityLifecycleCallbacks(new ScreenTracker());
+        getApplication().registerActivityLifecycleCallbacks(tracker);
     }
 
     @Override
     public void onDestroy() {
+        getApplication().unregisterActivityLifecycleCallbacks(tracker);
         CarMirror mirror = CarMirror.active == null ? null : CarMirror.active.get();
         if (mirror != null) mirror.detach();
         super.onDestroy();
