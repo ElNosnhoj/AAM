@@ -13,7 +13,7 @@ tools/build-nav/
 tools/merge/
 *.log
 .env
-*.apk
+# *.apk
 *.aab
 *.apks
 *.idsig

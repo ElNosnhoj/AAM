@@ -88,12 +88,12 @@ public class NavigationCarService extends CarAppService {
 
     static void deliverCarTouch(MotionEvent event) {
         CarMirror mirror = CarMirror.active == null ? null : CarMirror.active.get();
-        if (mirror != null) mirror.carTouch(event);
+        if (mirror != null && mirror.host != null) mirror.carTouch(event);
     }
 
     static void deliverMappedTouch(int action, float x, float y) {
         CarMirror mirror = CarMirror.active == null ? null : CarMirror.active.get();
-        if (mirror != null) mirror.acceptTouch(action, x, y);
+        if (mirror != null && mirror.host != null) mirror.acceptTouch(action, x, y);
     }
 
     static int ownDisplay() {
@@ -113,7 +113,7 @@ public class NavigationCarService extends CarAppService {
 
     static boolean sessionActive() {
         CarMirror mirror = CarMirror.active == null ? null : CarMirror.active.get();
-        return mirror != null && mirror.displayId != Display.INVALID_DISPLAY;
+        return mirror != null && mirror.isAttached(mirror.host);
     }
 
     static String shellCapture(String command) {
@@ -414,6 +414,7 @@ public class NavigationCarService extends CarAppService {
     }
 
     static final class CarMirror {
+        private static final long DISPLAY_RETENTION_MS = 10L * 60 * 1000;
         private static WeakReference<CarMirror> active;
         private VirtualDisplay display;
         private Presentation badge;
@@ -471,6 +472,7 @@ public class NavigationCarService extends CarAppService {
                 return;
             }
             int safeDpi = dpi > 0 ? dpi : 160;
+            boolean reconnecting = host == null;
             surfaceWidth = width;
             surfaceHeight = height;
             // VirtualDisplay is the only producer. Even a single Canvas lock can
@@ -510,6 +512,20 @@ public class NavigationCarService extends CarAppService {
             }
             displayId = display.getDisplay().getDisplayId();
             Log.i("AutoMakerNav", "Patched app display " + displayId + " flags " + display.getDisplay().getFlags());
+            Activity retained = screen == null ? null : screen.get();
+            if (retained != null && !retained.isFinishing() && !retained.isDestroyed()
+                    && retained.getWindow() != null) {
+                Display shown = retained.getWindow().getDecorView().getDisplay();
+                if (shown != null && shown.getDisplayId() == displayId) {
+                    Log.i("AutoMakerNav", "Resuming retained display " + displayId);
+                    dismissBadge();
+                    if (!reconnecting) return;
+                    new Thread(() -> {
+                        if (isAttached(surface)) refreshTouchBridge(surface);
+                    }, "AutoMakerResume").start();
+                    return;
+                }
+            }
             showIcon(context);
             openWithShizuku(context);
         }
@@ -518,6 +534,7 @@ public class NavigationCarService extends CarAppService {
             Surface old = host;
             host = null;
             if (old == null) return;
+            removeTouchLayer();
             try {
                 if (display != null) display.setSurface(null);
             } catch (RuntimeException error) {
@@ -530,7 +547,9 @@ public class NavigationCarService extends CarAppService {
 
         void hold() {
             main.removeCallbacks(releaseSession);
-            main.postDelayed(releaseSession, 1500);
+            if (display != null && host == null) {
+                main.postDelayed(releaseSession, DISPLAY_RETENTION_MS);
+            }
         }
 
         void park() {
@@ -604,7 +623,7 @@ public class NavigationCarService extends CarAppService {
                 @Override
                 public void run() {
                     if (active == null || active.get() != CarMirror.this) return;
-                    if (copy.isEmpty()) {
+                    if (host == null || copy.isEmpty()) {
                         removeTouchLayer();
                         return;
                     }
@@ -832,9 +851,17 @@ public class NavigationCarService extends CarAppService {
                 });
             }
             Log.i("AutoMakerNav", "Privileged launch: " + output + " task " + task + " " + moved);
-            carDisplay = carDisplay(shell("dumpsys window windows"), surfaceWidth, surfaceHeight);
-            if (isAttached(target)) enableTouchBridge(appPackage);
-            Log.i("AutoMakerNav", "Car touch display " + carDisplay);
+            refreshTouchBridge(target);
+        }
+
+        private void refreshTouchBridge(Surface target) {
+            try {
+                carDisplay = carDisplay(shell("dumpsys window windows"), surfaceWidth, surfaceHeight);
+                if (isAttached(target)) enableTouchBridge(appPackage);
+                Log.i("AutoMakerNav", "Car touch display " + carDisplay);
+            } catch (Exception error) {
+                Log.w("AutoMakerNav", "Unable to refresh touch display", error);
+            }
         }
 
         private int carDisplay(String dump, int width, int height) {
