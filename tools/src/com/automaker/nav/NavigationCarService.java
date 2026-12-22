@@ -15,6 +15,7 @@ import android.hardware.display.VirtualDisplay;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.text.method.PasswordTransformationMethod;
@@ -415,6 +416,61 @@ public class NavigationCarService extends CarAppService {
 
     static final class CarMirror {
         private static final long DISPLAY_RETENTION_MS = 10L * 60 * 1000;
+        private static final long AWAKE_LEASE_MS = 120_000L;
+        private PowerManager.WakeLock awake;
+        private WeakReference<Activity> resumed;
+        private final Runnable renewAwake = this::updateAwake;
+
+        // The activity window belongs to the virtual display. Use the phone's
+        // application context for the dim lock, without waking a sleeping device.
+        @SuppressWarnings("deprecation")
+        private void updateAwake() {
+            main.removeCallbacks(renewAwake);
+            Activity activity = resumed == null ? null : resumed.get();
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()
+                    || !isAttached(host) || active == null || active.get() != this) {
+                releaseAwake();
+                return;
+            }
+            Display shown = activity.getWindow().getDecorView().getDisplay();
+            PowerManager power = appContext.getSystemService(PowerManager.class);
+            if (shown == null || shown.getDisplayId() != displayId || power == null
+                    || !power.isInteractive() || appContext.checkSelfPermission(
+                    android.Manifest.permission.WAKE_LOCK) != PackageManager.PERMISSION_GRANTED) {
+                releaseAwake();
+                return;
+            }
+            try {
+                if (awake == null) {
+                    awake = power.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "AutoMakerNav:Visible");
+                    awake.setReferenceCounted(false);
+                }
+                awake.acquire(AWAKE_LEASE_MS);
+                main.postDelayed(renewAwake, AWAKE_LEASE_MS / 2);
+            } catch (RuntimeException error) {
+                Log.w("AutoMakerNav", "Screen timeout unchanged", error);
+                releaseAwake();
+            }
+        }
+
+        private void releaseAwake() {
+            main.removeCallbacks(renewAwake);
+            if (awake != null && awake.isHeld()) awake.release();
+            awake = null;
+        }
+
+        void activityVisibility(Activity activity, boolean visible) {
+            if (visible) {
+                if (activity.getWindow() == null) return;
+                Display shown = activity.getWindow().getDecorView().getDisplay();
+                if (shown == null || shown.getDisplayId() != displayId) return;
+                resumed = new WeakReference<>(activity);
+                updateAwake();
+            } else if (resumed != null && resumed.get() == activity) {
+                resumed = null;
+                releaseAwake();
+            }
+        }
         private static WeakReference<CarMirror> active;
         private VirtualDisplay display;
         private Presentation badge;
@@ -511,6 +567,7 @@ public class NavigationCarService extends CarAppService {
                 return;
             }
             displayId = display.getDisplay().getDisplayId();
+            updateAwake();
             Log.i("AutoMakerNav", "Patched app display " + displayId + " flags " + display.getDisplay().getFlags());
             Activity retained = screen == null ? null : screen.get();
             if (retained != null && !retained.isFinishing() && !retained.isDestroyed()
@@ -531,6 +588,7 @@ public class NavigationCarService extends CarAppService {
         }
 
         void disconnectSurface() {
+            releaseAwake();
             Surface old = host;
             host = null;
             if (old == null) return;
@@ -603,6 +661,8 @@ public class NavigationCarService extends CarAppService {
         }
 
         private void releaseDisplay() {
+            resumed = null;
+            releaseAwake();
             removeTouchLayer();
             dismissBadge();
             VirtualDisplay shown = display;
@@ -1520,10 +1580,14 @@ public class NavigationCarService extends CarAppService {
         @Override
         public void onActivityResumed(Activity activity) {
             CarMirror.remember(activity);
+            CarMirror mirror = CarMirror.active == null ? null : CarMirror.active.get();
+            if (mirror != null) mirror.activityVisibility(activity, true);
         }
 
         @Override
         public void onActivityPaused(Activity activity) {
+            CarMirror mirror = CarMirror.active == null ? null : CarMirror.active.get();
+            if (mirror != null) mirror.activityVisibility(activity, false);
         }
 
         @Override
