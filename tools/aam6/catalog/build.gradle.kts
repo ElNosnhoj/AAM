@@ -1,0 +1,19 @@
+plugins {
+    id("com.android.application") version "8.7.3"
+    id("org.jetbrains.kotlin.android") version "2.0.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+}
+android {
+    namespace = "dev.aam.catalog"
+    compileSdk = 34
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    defaultConfig { minSdk = 29; targetSdk = 33 }
+    buildFeatures { compose = true }
+}
+dependencies {
+    implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("androidx.compose.foundation:foundation:1.7.2")
+}

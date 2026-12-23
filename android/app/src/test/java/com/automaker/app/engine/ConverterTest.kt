@@ -17,9 +17,23 @@ import java.util.zip.ZipOutputStream
 
 class ConverterTest {
     private val sdk = File(System.getenv("LOCALAPPDATA"), "Android/Sdk")
+    private val buildTools = File(sdk, "build-tools").listFiles().orEmpty()
+        .filter { File(it, "aapt2.exe").isFile }.maxByOrNull { it.name }
     private val java = File("C:/Program Files/Java/jdk-17/bin/java.exe")
     private val project = File("..").canonicalFile.parentFile
     private val keystore = File("src/test/resources/signing.p12")
+
+    @Test
+    fun advancedPackageOptions() {
+        val options = AdvancedOptions(suffix = ".patchedv2", label = "Lab Preview", chargingOnly = true,
+            retentionMs = 30_000, debug = true, lifecycle = LifecycleMode.OFF)
+        options.validate(true)
+        assertEquals(options, AdvancedOptions.from(options.profile()))
+        assertEquals(".patched", AdvancedOptions().suffix)
+        for (suffix in listOf("", "patched", ".2", ".a..b", ".a b", ".bad-", "." + "a".repeat(48))) {
+            assertTrue(runCatching { options.copy(suffix = suffix).validate(true) }.isFailure)
+        }
+    }
 
     @Test
     fun navigationObserverIsolation() {
@@ -95,9 +109,9 @@ class ConverterTest {
 
     @Test(timeout = 240000)
     fun convertsAnApkAndAnXapk() {
-        val aapt2 = File(sdk, "build-tools/36.0.0/aapt2.exe")
+        val aapt2 = File(buildTools, "aapt2.exe")
         val androidJar = File(sdk, "platforms/android-36/android.jar")
-        val zipalign = File(sdk, "build-tools/36.0.0/zipalign.exe")
+        val zipalign = File(buildTools, "zipalign.exe")
         val apktool = File(project, "tools/apktool.jar")
         assertTrue("aapt2 is required", aapt2.isFile)
         assertTrue("android.jar is required", androidJar.isFile)
@@ -117,7 +131,8 @@ class ConverterTest {
         assertTrue(result.changes.any { it.contains("game") })
         assertTrue(output.length() > 0)
 
-        run(zipalign.absolutePath, listOf("-c", "-P", "16", "4", output.absolutePath))
+        val pages = if (buildTools!!.name.substringBefore('.').toInt() >= 35) listOf("-P", "16") else emptyList()
+        run(zipalign.absolutePath, listOf("-c") + pages + listOf("4", output.absolutePath))
         val decoded = File(directory, "decoded")
         val framework = File(project, "tools/framework")
         framework.mkdirs()
@@ -169,6 +184,9 @@ class ConverterTest {
             {},
             {},
             kind = "navigation",
+            packageSuffix = ".patchedv2",
+            options = AdvancedOptions(suffix = ".patchedv2", label = "Lab Preview", chargingOnly = true,
+                retentionMs = 30_000, debug = true),
             navigationDex = navigationDex,
             lifecycleDex = lifecycleDex,
             carDex = carDex,
@@ -190,6 +208,12 @@ class ConverterTest {
             ),
         )
         val navigationManifest = File(navigationDecoded, "AndroidManifest.xml").readText()
+        assertEquals("com.example.plainapp", sample.inputStream().use { com.automaker.app.ProfileIdentity.read(it) })
+        assertEquals("com.example.plainapp.patchedv2", navigationResult.packageName)
+        for (marker in listOf("com.example.plainapp.patchedv2.shizuku", "Lab Preview", "retentionMs", "30000",
+            "android:debuggable=\"true\"", "com.example.plainapp.MainActivity")) {
+            assertTrue(marker, navigationManifest.contains(marker))
+        }
         assertTrue(navigationResult.changes.any { it.contains("Prepared as navigation") })
         assertTrue(navigationManifest.contains("com.automaker.nav.NavigationCarService"))
         assertTrue(navigationManifest.contains("com.automaker.nav.TouchBridge"))
@@ -400,7 +424,7 @@ class ConverterTest {
     }
 
     private fun dumpXmlTree(apk: File, name: String): String {
-        val aapt = File(sdk, "build-tools/36.0.0/aapt.exe")
+        val aapt = File(buildTools, "aapt.exe")
         val process = ProcessBuilder(aapt.absolutePath, "dump", "xmltree", apk.absolutePath, name)
             .redirectErrorStream(true)
             .start()

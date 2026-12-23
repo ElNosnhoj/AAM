@@ -81,6 +81,7 @@ class PackageConverter(private val signerFor: (packageName: String) -> ApkSigner
         keyboardDex: ByteArray? = null,
         packageSuffix: String = "",
         gamepad: Boolean = false,
+        options: AdvancedOptions = AdvancedOptions(),
         onProgress: (percent: Int, label: String) -> Unit = { _, _ -> },
     ): ConvertedPackage {
         checkCancelled(cancelled)
@@ -101,7 +102,7 @@ class PackageConverter(private val signerFor: (packageName: String) -> ApkSigner
             onStep("patch")
             log("Updating the manifest.")
             updating(0.0)
-            val changes = ManifestPatcher.patch(manifest, apk, kind, packageSuffix, gamepad)
+            val changes = ManifestPatcher.patch(manifest, apk, kind, packageSuffix, gamepad, options)
             changes.forEach(log)
             val libraryIds = if (kind == "navigation") carLibraryIds(apk) else emptyList()
             updating(1.0)
@@ -129,6 +130,7 @@ class PackageConverter(private val signerFor: (packageName: String) -> ApkSigner
                 addNavigationLibraries(
                     unsigned,
                     libraryIds,
+                    options.lifecycle,
                     navigationDex,
                     lifecycleDex,
                     carDex,
@@ -172,6 +174,7 @@ class PackageConverter(private val signerFor: (packageName: String) -> ApkSigner
         keyboardDex: ByteArray? = null,
         packageSuffix: String = "",
         gamepad: Boolean = false,
+        options: AdvancedOptions = AdvancedOptions(),
         onProgress: (percent: Int, label: String) -> Unit = { _, _ -> },
     ): ConvertedPackage {
         checkCancelled(cancelled)
@@ -252,6 +255,7 @@ class PackageConverter(private val signerFor: (packageName: String) -> ApkSigner
             keyboardDex,
             packageSuffix,
             gamepad,
+            options,
         ) { percent, label ->
             onProgress(72 + (percent * 28 / 100), label)
         }
@@ -715,6 +719,7 @@ class PackageConverter(private val signerFor: (packageName: String) -> ApkSigner
     private fun addNavigationLibraries(
         apkFile: File,
         libraryIds: List<Pair<Int, Int>>,
+        lifecycleMode: LifecycleMode,
         navigationDex: ByteArray?,
         lifecycleDex: ByteArray?,
         carDex: ByteArray?,
@@ -733,7 +738,11 @@ class PackageConverter(private val signerFor: (packageName: String) -> ApkSigner
         // A partially obfuscated AndroidX may retain the observer but rename the
         // registry. The bundled registry needs its own observer interface.
         val isolate = carToAdd != null && lifecycleToAdd != null &&
-            zipContains(apkFile, "Landroidx/lifecycle/DefaultLifecycleObserver;")
+            when (lifecycleMode) {
+                LifecycleMode.AUTO -> zipContains(apkFile, "Landroidx/lifecycle/DefaultLifecycleObserver;")
+                LifecycleMode.ON -> true
+                LifecycleMode.OFF -> false
+            }
         if (carToAdd != null) addStoredDex(apkFile, if (isolate) isolateObserver(carToAdd) else carToAdd)
         if (lifecycleToAdd != null) addStoredDex(apkFile, if (isolate) isolateObserver(lifecycleToAdd) else lifecycleToAdd)
         if (archToAdd != null) addStoredDex(apkFile, archToAdd)

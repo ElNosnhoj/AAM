@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.aam.wrapper">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33"/>
+    <application android:name=".Wrapper" android:label="AAM6 View Test"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
+        <activity android:name=".Sample" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".Sample$Detail" android:exported="false"/>
+    </application>
+</manifest>

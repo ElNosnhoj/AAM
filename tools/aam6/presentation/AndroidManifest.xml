@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.aam.compare">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33"/>
+    <application android:label="AAM6 Window Test" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".Probe" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".Probe$Target" android:exported="true" android:resizeableActivity="true"/>
+    </application>
+</manifest>

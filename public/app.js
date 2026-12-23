@@ -1,3 +1,4 @@
+import { defaults, parseOptions } from "./options.js";
 const chooseInstalled = document.querySelector("#choose-installed");
 const renamePackage = document.querySelector("#rename-package");
 const gamepad = document.querySelector("#gamepad");
@@ -69,6 +70,7 @@ function setFile(file) {
   }
   selectedFile = file;
   selectedInstalled = null;
+  selectProfile();
   fileName.textContent = file.name;
   fileSize.textContent = formatSize(file.size);
   fileRow.hidden = false;
@@ -84,6 +86,7 @@ fileInput.addEventListener("change", () => {
 clearFile.addEventListener("click", () => {
   selectedFile = null;
   selectedInstalled = null;
+  selectProfile();
   fileRow.hidden = true;
   dropzone.hidden = false;
   convertButton.disabled = true;
@@ -101,6 +104,7 @@ function showApps(query) {
     button.addEventListener("click", () => {
       selectedInstalled = app.packageName;
       selectedFile = null;
+      selectProfile();
       fileName.textContent = app.label;
       fileSize.textContent = app.packageName;
       fileRow.hidden = false;
@@ -137,7 +141,92 @@ closeApps.addEventListener("click", () => {
   appPicker.hidden = true;
 });
 
+const byId = id => document.getElementById(id);
+const sessionKeys = ["retentionMs", "resume", "keepAwake", "dim", "chargingOnly"];
+const presets = {
+  "Test Lab 4": defaults,
+  "Original": { ...defaults, retentionMs: 1500, resume: false, keepAwake: false },
+  "Balanced": { ...defaults, chargingOnly: true },
+  "Battery saver": { ...defaults, retentionMs: 30000, keepAwake: false },
+};
+let profileKey;
+function readOptions() {
+  const values = {};
+  for (const [key, initial] of Object.entries(defaults)) {
+    const field = byId(key);
+    values[key] = typeof initial === "boolean" ? field.checked : field.value.trim();
+  }
+  values.retentionMs = byId("preserve").checked ? Number(values.retentionMs) : 0;
+  values.resume &&= values.retentionMs > 0;
+  return values;
+}
+
+function applyOptions(values, keys = Object.keys(defaults)) {
+  for (const key of keys) {
+    if (typeof defaults[key] === "boolean") byId(key).checked = values[key];
+    else byId(key).value = values[key];
+  }
+  byId("preserve").checked = values.retentionMs > 0;
+  if (!values.retentionMs) byId("retentionMs").value = defaults.retentionMs;
+  showRenameNote();
+}
+
+function selectProfile(reset = false) {
+  const id = selectedInstalled || (selectedFile && "file:" + selectedFile.name);
+  const previous = profileKey;
+  profileKey = id ? "aam.options:" + id : null;
+  let saved;
+  try {
+    if (profileKey && reset) localStorage.removeItem(profileKey);
+    if (profileKey && !reset) saved = JSON.parse(localStorage.getItem(profileKey));
+    if (saved) saved.options = parseOptions(saved.options, saved.rename);
+  } catch { saved = null; }
+  if (reset || previous || saved || !id) {
+    renamePackage.checked = !!saved?.rename;
+    gamepad.checked = !!saved?.gamepad;
+    applyOptions(saved?.options || defaults);
+  }
+  byId("remember").disabled = !id;
+  byId("remember").checked = !!saved;
+  if (saved) byId("advanced").open = true;
+  byId("profile").textContent = id ? "Saved in this browser when conversion starts for " + id : "Select an app to save settings.";
+  showRenameNote();
+}
+
+function conversionOptions() {
+  const rename = renamePackage.checked;
+  const options = parseOptions(readOptions(), rename);
+  try {
+    if (profileKey && byId("remember").checked)
+      localStorage.setItem(profileKey, JSON.stringify({ options, rename, gamepad: gamepad.checked }));
+    else if (profileKey) localStorage.removeItem(profileKey);
+  } catch { showSnack("Browser storage unavailable. Settings will only apply once."); }
+  return options;
+}
+
+byId("preset").addEventListener("change", event => applyOptions(presets[event.target.value], sessionKeys));
+byId("advanced").addEventListener("change", showRenameNote);
+byId("restore").addEventListener("click", () => selectProfile(true));
+byId("suffix").addEventListener("input", showRenameNote);
+byId("export-log").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.download = "aam-conversion.txt";
+  link.href = URL.createObjectURL(new Blob([logView.textContent], { type: "text/plain" }));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+selectProfile();
+
 function showRenameNote() {
+  const values = readOptions();
+  byId("nav-settings").hidden = byId("diagnostics").hidden = selectedKind() !== "navigation";
+  byId("suffix-box").hidden = !renamePackage.checked;
+  byId("rename-title").textContent = "Install beside original (" + values.suffix + ")";
+  byId("preview").textContent = selectedInstalled ? selectedInstalled + values.suffix : "Example: com.example.app" + values.suffix;
+  byId("retentionMs").disabled = byId("resume").disabled = !values.retentionMs;
+  byId("chargingOnly").disabled = byId("dim").disabled = !values.keepAwake;
+  byId("displayLog").disabled = byId("lifecycleLog").disabled = values.verbose;
+  byId("preset").value = Object.keys(presets).find(name => sessionKeys.every(k => presets[name][k] === values[k])) || "Custom";
   const sideBySide = renamePackage.checked;
   const navigation = document.querySelector('input[name="kind"]:checked')?.value === "navigation";
   const availability = navigation
@@ -226,7 +315,7 @@ function renderJob(job) {
   extractPanel.hidden = !extracting;
   if (extracting) extractLabel.textContent = `${job.progressLabel || "Working"} ${job.progress}%`;
 
-  showLogButton.hidden = false;
+  byId("export-log").hidden = showLogButton.hidden = false;
   showLogButton.textContent = logOpen ? "Hide log" : "Show log";
   const logText = (job.log || []).join("\n");
   if (logView.textContent !== logText) {
@@ -307,12 +396,13 @@ async function startConversion() {
       response = await fetch("/api/device/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ packageName: selectedInstalled, rename, gamepad: gamepad.checked, kind }),
+        body: JSON.stringify({ packageName: selectedInstalled, rename, gamepad: gamepad.checked, kind, options: conversionOptions() }),
       });
     } else {
       const body = new FormData();
       body.append("apk", selectedFile, selectedFile.name);
       body.append("kind", kind);
+      body.append("options", JSON.stringify(conversionOptions()));
       if (rename) body.append("rename", "1");
       if (gamepad.checked) body.append("gamepad", "1");
       response = await fetch("/api/jobs", { method: "POST", body });
@@ -334,8 +424,18 @@ async function startConversion() {
   }
 }
 
-convertButton.addEventListener("click", () => {
+convertButton.addEventListener("click", async () => {
+  if (!await serverReady) {
+    showSnack("Check the server and reload this page before converting.");
+    return;
+  }
   if ((!selectedFile && !selectedInstalled) || convertButton.disabled) return;
+  try { parseOptions(readOptions(), renamePackage.checked); }
+  catch (error) {
+    showSnack(error.message);
+    byId("suffix").focus();
+    return;
+  }
   if (selectedKind() === "navigation") {
     donationDialog.hidden = false;
     return;
@@ -354,6 +454,7 @@ donateButton.addEventListener("click", async () => {
   donateSkipButton.disabled = true;
   const body = new FormData();
   body.append("kind", "navigation");
+  body.append("options", JSON.stringify(conversionOptions()));
   if (renamePackage.checked) body.append("rename", "1");
   if (gamepad.checked) body.append("gamepad", "1");
   if (selectedInstalled) body.append("packageName", selectedInstalled);
@@ -434,13 +535,17 @@ installButton.addEventListener("click", async () => {
   }
 });
 
-fetch("/api/health")
+const serverReady = fetch("/api/health", { cache: "no-store" })
   .then((response) => response.json())
   .then((health) => {
-    tools.textContent = health.ok ? "Ready" : "Not ready";
+    const outdated = health.ok && !health.advancedOptions;
+    byId("server-warning").hidden = !outdated;
+    tools.textContent = outdated ? "Restart required" : health.ok ? "Ready" : "Not ready";
+    return !outdated;
   })
   .catch(() => {
     tools.textContent = "Tools could not be checked.";
+    return false;
   });
 
 const donationReturn = new URLSearchParams(window.location.search);

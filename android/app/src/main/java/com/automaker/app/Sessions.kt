@@ -13,7 +13,7 @@ import android.net.Uri
 import android.os.Build
 import com.automaker.app.engine.CancelledConversion
 import com.automaker.app.engine.PackageConverter
-import com.automaker.app.engine.PackageNames
+import com.automaker.app.engine.AdvancedOptions
 import com.automaker.app.engine.SigningKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -131,6 +131,7 @@ class SessionRepository(private val context: Context) {
         renamePackage: Boolean = false,
         notes: List<String> = emptyList(),
         gamepad: Boolean = false,
+        options: AdvancedOptions = AdvancedOptions(),
     ): String {
         val id = UUID.randomUUID().toString()
         val xapk = originalName.lowercase().endsWith(".xapk")
@@ -151,8 +152,9 @@ class SessionRepository(private val context: Context) {
             output = File(directory, "signed.apk"),
             createdAt = System.currentTimeMillis(),
             kind = selected,
-            packageSuffix = if (renamePackage) PackageNames.SUFFIX else "",
+            packageSuffix = if (renamePackage) options.suffix else "",
             gamepad = gamepad,
+            options = options,
             initialLog = notes,
         )
         jobs[id] = job
@@ -263,6 +265,7 @@ class SessionRepository(private val context: Context) {
                         keyboardDex(),
                         job.packageSuffix,
                         job.gamepad,
+                        job.options,
                         onProgress,
                     )
                 } else {
@@ -283,6 +286,7 @@ class SessionRepository(private val context: Context) {
                         keyboardDex(),
                         job.packageSuffix,
                         job.gamepad,
+                        job.options,
                         onProgress,
                     )
                 }
@@ -435,6 +439,7 @@ class SessionRepository(private val context: Context) {
         val kind: String = "game",
         val packageSuffix: String = "",
         val gamepad: Boolean = false,
+        val options: AdvancedOptions = AdvancedOptions(),
         var error: String? = null,
         var packageName: String = "",
         var size: Long = 0,

@@ -99,9 +99,13 @@
           <label class="choice rename-choice">
             <input id="rename-package" type="checkbox" />
             <span>
-              <strong>Add .patched</strong>
+              <strong id="rename-title">Install beside original (.patched)</strong>
               <span class="support">Installs next to the original app.</span>
             </span>
+          </label>
+          <label class="setting" id="suffix-box" hidden>Package suffix
+            <input id="suffix" value=".patched" maxlength="48" autocomplete="off" spellcheck="false">
+            <span class="support" id="preview"></span>
           </label>
           <label class="choice rename-choice">
             <input id="gamepad" type="checkbox" />
@@ -110,6 +114,49 @@
               <span class="support">Declares optional controller support.</span>
             </span>
           </label>
+          <details id="advanced">
+            <summary>Advanced options</summary>
+            <p class="support">Repatch the original app to apply changes.</p>
+            <div id="nav-settings">
+              <label class="setting">Session and power preset
+                <select id="preset"><option>Test Lab 4</option><option>Original</option><option>Balanced</option><option>Battery saver</option><option disabled>Custom</option></select>
+              </label>
+              <h3>Session</h3>
+              <label><input type="checkbox" id="preserve"> Preserve session when switching apps</label>
+              <label class="setting">Retain for
+                <select id="retentionMs">
+                  <option value="1500">1.5 seconds</option><option value="30000">30 seconds</option>
+                  <option value="60000">1 minute</option><option value="300000">5 minutes</option>
+                  <option value="600000">10 minutes</option><option value="900000">15 minutes</option>
+                  <option value="1800000">30 minutes</option>
+                </select>
+              </label>
+              <label><input type="checkbox" id="resume"> Reuse the previous activity</label>
+              <h3>Phone power</h3>
+              <label><input type="checkbox" id="keepAwake"> Keep phone awake while visible</label>
+              <label><input type="checkbox" id="dim"> Allow screen dimming</label>
+              <label><input type="checkbox" id="chargingOnly"> Only while plugged in</label>
+              <p class="support">Requires the app's wake lock permission. Normal timeout resumes when you leave the app.</p>
+              <label class="setting">Lifecycle compatibility
+                <select id="lifecycle"><option value="AUTO">Auto</option><option value="ON">On when both libraries are bundled</option><option value="OFF">Off</option></select>
+              </label>
+            </div>
+            <h3>Package</h3>
+            <label class="setting">App name<input id="label" maxlength="64" placeholder="Keep original name"></label>
+            <label><input type="checkbox" id="debug"> Enable debugging</label>
+            <p class="support">For testing only. Debugging allows inspection of app data.</p>
+            <div id="diagnostics">
+              <h3>Diagnostics</h3>
+              <label><input type="checkbox" id="verbose"> All session and display logs</label>
+              <label><input type="checkbox" id="lifecycleLog"> Session lifecycle logs</label>
+              <label><input type="checkbox" id="displayLog"> Display state logs</label>
+              <p class="support">Runtime logs use AutoMakerNav in logcat. Check Shizuku access on your phone.</p>
+            </div>
+            <hr>
+            <label><input type="checkbox" id="remember"> Remember settings for this app</label>
+            <p class="support" id="profile"></p>
+            <button type="button" class="btn-text" id="restore">Restore defaults</button>
+          </details>
         </section>
 
         <section class="card" aria-labelledby="changes-title">
@@ -118,6 +165,7 @@
         </section>
       </div>
 
+      <p class="note" id="server-warning" role="alert" hidden>Restart the server with npm start and reload this page to enable advanced options.</p>
       <div class="actions">
         <button id="convert" class="btn-filled" type="button" disabled>Create Android Auto package</button>
       </div>
@@ -136,6 +184,7 @@
         <ul id="change-result" class="result-list" hidden></ul>
         <pre id="log" class="log" hidden></pre>
         <div class="status-actions">
+          <button id="export-log" class="btn-text" type="button" hidden>Export log</button>
           <button id="show-log" class="btn-text" type="button" hidden>Show log</button>
           <a id="download" class="btn-filled" hidden>Download APK</a>
           <button id="install" class="btn-text" type="button" hidden>Install on phone</button>
@@ -177,6 +226,6 @@
       </div>
     </div>
     <div id="snackbar" class="snackbar" role="status"></div>
-    <script src="app.js"></script>
+    <script type="module" src="app.js"></script>
   </body>
 </html>

@@ -7,7 +7,7 @@ import multer from "multer";
 import { runPipeline, STEPS } from "./lib/pipeline.js";
 import { assertTools, findJava, paths } from "./lib/tools.js";
 import { installApkOnDevice, listDeviceApps, pullInstalledApp, pushSidecars } from "./lib/deviceInstall.js";
-import { PATCHED_SUFFIX } from "./lib/packageRename.js";
+import { parseOptions } from "./public/options.js";
 import { createDonationCheckout, loadLocalEnv, readDonationCheckout } from "./lib/donation.js";
 // import { installXapkOnDevice } from "./lib/deviceInstall.js";
 import { runXapkPipeline } from "./lib/xapk.js";
@@ -112,7 +112,7 @@ const upload = multer({
   },
 });
 
-function startJob(id, originalName, packageSuffix = "", gamepad = false, kind = "game") {
+function startJob(id, originalName, packageSuffix = "", gamepad = false, kind = "game", options) {
   const directory = path.join(paths.work, id);
   const xapk = (originalName || "").toLowerCase().endsWith(".xapk");
   const inputPath = path.join(directory, xapk ? "input.xapk" : "input.apk");
@@ -155,6 +155,7 @@ function startJob(id, originalName, packageSuffix = "", gamepad = false, kind = 
     kind: job.kind,
     packageSuffix,
     gamepad,
+    options,
     onStep(step) {
       job.step = step;
     },
@@ -200,13 +201,13 @@ function purgeOldJobs() {
   }
 }
 
-async function startInstalledJob(packageName, packageSuffix, gamepad, kind) {
+async function startInstalledJob(packageName, packageSuffix, gamepad, kind, options) {
   const id = crypto.randomUUID();
   const directory = path.join(paths.work, id);
   fs.mkdirSync(directory, { recursive: true });
   try {
     const packed = await pullInstalledApp(packageName, directory, packageSuffix);
-    return startJob(id, packed.fileName, packageSuffix, gamepad, kind);
+    return startJob(id, packed.fileName, packageSuffix, gamepad, kind, options);
   } catch (error) {
     fs.rmSync(directory, { recursive: true, force: true });
     throw error;
@@ -220,7 +221,7 @@ app.use(express.static(path.join(paths.root, "public")));
 app.get("/api/health", (req, res) => {
   try {
     const java = assertTools();
-    res.json({ ok: true, java: java.major, apktool: "3.0.3" });
+    res.json({ ok: true, advancedOptions: true, java: java.major, apktool: "3.0.3" });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
   }
@@ -237,7 +238,7 @@ app.post("/api/jobs", (req, res) => {
       return;
     }
     try {
-      const job = startJob(req.jobId, req.file.originalname, packageSuffixFrom(req.body?.rename), flagFrom(req.body?.gamepad), kindFrom(req.body?.kind));
+      const job = startJob(req.jobId, req.file.originalname, ...conversionArgs(req.body));
       res.status(202).json(publicJob(job));
     } catch (startError) {
       res.status(startError.status || 500).json({ error: startError.message });
@@ -260,7 +261,7 @@ app.post("/api/device/jobs", async (req, res) => {
     return;
   }
   try {
-    const job = await startInstalledJob(packageName, packageSuffixFrom(req.body?.rename), flagFrom(req.body?.gamepad), kindFrom(req.body?.kind));
+    const job = await startInstalledJob(packageName, ...conversionArgs(req.body));
     res.status(202).json(publicJob(job));
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message || "That app could not be read." });
@@ -286,12 +287,14 @@ app.post("/api/donation/checkout", (req, res) => {
     }
     const pendingId = req.jobId || crypto.randomUUID();
     try {
+      const options = parseOptions(req.body?.options, flagFrom(req.body?.rename));
       const session = await createDonationCheckout(`${req.protocol}://${req.get("host")}`, pendingId);
       pendingDonations.set(session.id, {
         id: pendingId,
         sessionId: session.id,
         originalName: req.file?.originalname || "",
         packageName: hasPackage ? packageName : "",
+        options,
         rename: flagFrom(req.body?.rename),
         gamepad: flagFrom(req.body?.gamepad),
         hasFile: Boolean(req.file),
@@ -323,10 +326,10 @@ app.post("/api/donation/continue", async (req, res) => {
       res.status(202).json(publicJob(jobs.get(pending.jobId)));
       return;
     }
-    const suffix = packageSuffixFrom(pending.rename);
+    const args = conversionArgs({ ...pending, kind: "navigation" });
     const job = pending.hasFile
-      ? startJob(pending.id, pending.originalName, suffix, pending.gamepad, "navigation")
-      : await startInstalledJob(pending.packageName, suffix, pending.gamepad, "navigation");
+      ? startJob(pending.id, pending.originalName, ...args)
+      : await startInstalledJob(pending.packageName, ...args);
     pending.jobId = job.id;
     savePendingDonations();
     res.status(202).json(publicJob(job));
@@ -402,8 +405,10 @@ app.post("/api/jobs/:id/install", async (req, res) => {
   }
 });
 
-function packageSuffixFrom(value) {
-  return flagFrom(value) ? PATCHED_SUFFIX : "";
+function conversionArgs(body = {}) {
+  const rename = flagFrom(body.rename);
+  const options = parseOptions(body.options, rename);
+  return [rename ? options.suffix : "", flagFrom(body.gamepad), kindFrom(body.kind), options];
 }
 
 function kindFrom(value) {

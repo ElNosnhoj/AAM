@@ -3,7 +3,11 @@ package com.automaker.nav;
 import android.app.Activity;
 import android.app.Application;
 import android.app.Presentation;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import org.json.JSONObject;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -415,7 +419,50 @@ public class NavigationCarService extends CarAppService {
     }
 
     static final class CarMirror {
-        private static final long DISPLAY_RETENTION_MS = 10L * 60 * 1000;
+        private JSONObject options;
+        private long retentionMs = 600_000L;
+        private boolean monitoringPower;
+        private boolean pluggedIn;
+
+        private void readOptions() {
+            if (options != null) return;
+            try {
+                Bundle meta = appContext.getPackageManager().getApplicationInfo(
+                        appPackage, PackageManager.GET_META_DATA).metaData;
+                options = new JSONObject(meta == null ? "{}" :
+                        meta.getString("com.automaker.nav.OPTIONS", "{}"));
+            } catch (Exception error) {
+                options = new JSONObject();
+                Log.w("AutoMakerNav", "Using default session settings", error);
+            }
+            retentionMs = Math.max(0, Math.min(1_800_000L, options.optLong("retentionMs", 600_000L)));
+        }
+
+        private void trace(String category, String event) {
+            if (options != null && (options.optBoolean("verbose") || options.optBoolean(category))) {
+                Log.d("AutoMakerNav", event);
+            }
+        }
+
+        private final BroadcastReceiver powerListener = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                if (!monitoringPower) return;
+                boolean plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+                if (pluggedIn != plugged) {
+                    pluggedIn = plugged;
+                    updateAwake();
+                }
+            }
+        };
+
+        private void monitorPower() {
+            if (!monitoringPower && options.optBoolean("chargingOnly") && options.optBoolean("keepAwake", true)) {
+                Intent battery = appContext.registerReceiver(powerListener, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                monitoringPower = true;
+                pluggedIn = battery != null && battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+            }
+        }
+
         private static final long AWAKE_LEASE_MS = 120_000L;
         private PowerManager.WakeLock awake;
         private WeakReference<Activity> resumed;
@@ -427,7 +474,9 @@ public class NavigationCarService extends CarAppService {
         private void updateAwake() {
             main.removeCallbacks(renewAwake);
             Activity activity = resumed == null ? null : resumed.get();
-            if (activity == null || activity.isFinishing() || activity.isDestroyed()
+            if (options == null || !options.optBoolean("keepAwake", true)
+                    || (options.optBoolean("chargingOnly") && !pluggedIn)
+                    || activity == null || activity.isFinishing() || activity.isDestroyed()
                     || !isAttached(host) || active == null || active.get() != this) {
                 releaseAwake();
                 return;
@@ -442,10 +491,13 @@ public class NavigationCarService extends CarAppService {
             }
             try {
                 if (awake == null) {
-                    awake = power.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "AutoMakerNav:Visible");
+                    int level = options.optBoolean("dim", true)
+                            ? PowerManager.SCREEN_DIM_WAKE_LOCK : PowerManager.SCREEN_BRIGHT_WAKE_LOCK;
+                    awake = power.newWakeLock(level, "AutoMakerNav:Visible");
                     awake.setReferenceCounted(false);
                 }
                 awake.acquire(AWAKE_LEASE_MS);
+                trace("lifecycleLog", "Renewed visible activity wake lock");
                 main.postDelayed(renewAwake, AWAKE_LEASE_MS / 2);
             } catch (RuntimeException error) {
                 Log.w("AutoMakerNav", "Screen timeout unchanged", error);
@@ -464,9 +516,11 @@ public class NavigationCarService extends CarAppService {
                 if (activity.getWindow() == null) return;
                 Display shown = activity.getWindow().getDecorView().getDisplay();
                 if (shown == null || shown.getDisplayId() != displayId) return;
+                trace("lifecycleLog", "Activity resumed");
                 resumed = new WeakReference<>(activity);
                 updateAwake();
             } else if (resumed != null && resumed.get() == activity) {
+                trace("lifecycleLog", "Activity paused");
                 resumed = null;
                 releaseAwake();
             }
@@ -520,6 +574,8 @@ public class NavigationCarService extends CarAppService {
             main.removeCallbacks(releaseSession);
             appPackage = context.getPackageName();
             appContext = context.getApplicationContext();
+            readOptions();
+            trace("displayLog", "Attach " + width + "x" + height + " at " + dpi + " dpi");
             active = new WeakReference<>(this);
             if (surface == null || !surface.isValid() || width <= 0 || height <= 0) {
                 Log.w("AutoMakerNav", "Waiting for a valid car surface");
@@ -567,10 +623,11 @@ public class NavigationCarService extends CarAppService {
                 return;
             }
             displayId = display.getDisplay().getDisplayId();
+            monitorPower();
             updateAwake();
             Log.i("AutoMakerNav", "Patched app display " + displayId + " flags " + display.getDisplay().getFlags());
             Activity retained = screen == null ? null : screen.get();
-            if (retained != null && !retained.isFinishing() && !retained.isDestroyed()
+            if (options.optBoolean("resume", true) && retained != null && !retained.isFinishing() && !retained.isDestroyed()
                     && retained.getWindow() != null) {
                 Display shown = retained.getWindow().getDecorView().getDisplay();
                 if (shown != null && shown.getDisplayId() == displayId) {
@@ -588,7 +645,12 @@ public class NavigationCarService extends CarAppService {
         }
 
         void disconnectSurface() {
+            if (monitoringPower) {
+                monitoringPower = false;
+                appContext.unregisterReceiver(powerListener);
+            }
             releaseAwake();
+            trace("displayLog", "Surface disconnected");
             Surface old = host;
             host = null;
             if (old == null) return;
@@ -606,7 +668,9 @@ public class NavigationCarService extends CarAppService {
         void hold() {
             main.removeCallbacks(releaseSession);
             if (display != null && host == null) {
-                main.postDelayed(releaseSession, DISPLAY_RETENTION_MS);
+                trace("displayLog", "Display release scheduled in " + retentionMs + " ms");
+                if (retentionMs == 0) detach();
+                else main.postDelayed(releaseSession, retentionMs);
             }
         }
 
@@ -661,6 +725,7 @@ public class NavigationCarService extends CarAppService {
         }
 
         private void releaseDisplay() {
+            trace("displayLog", "Releasing display " + displayId);
             resumed = null;
             releaseAwake();
             removeTouchLayer();

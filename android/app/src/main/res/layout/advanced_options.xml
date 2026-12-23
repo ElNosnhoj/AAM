@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/expand"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Advanced options  +"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:gravity="center_vertical" />
+    <LinearLayout
+        android:id="@+id/panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+        <TextView
+            android:id="@+id/intro"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Settings are embedded during conversion. Repatch the original app to apply changes."
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:paddingBottom="8dp" />
+        <LinearLayout
+            android:id="@+id/navigationOptions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/preset"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Preset"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:gravity="center_vertical" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Session"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="@color/primary"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="4dp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/preserve"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Preserve session when switching apps"
+                android:minHeight="48dp"
+                android:paddingEnd="4dp"
+                android:paddingStart="2dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/duration"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Retention timeout"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:gravity="center_vertical" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/resume"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Reuse the previous activity"
+                android:minHeight="48dp"
+                android:paddingEnd="4dp"
+                android:paddingStart="2dp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="AAM releases the display when its service ends. Android can end the session sooner."
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:paddingBottom="8dp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Phone power"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="@color/primary"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="4dp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/awake"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Keep phone awake while visible"
+                android:minHeight="48dp"
+                android:paddingEnd="4dp"
+                android:paddingStart="2dp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/dim"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Allow screen dimming"
+                android:minHeight="48dp"
+                android:paddingEnd="4dp"
+                android:paddingStart="2dp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/charging"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Only while plugged in"
+                android:minHeight="48dp"
+                android:paddingEnd="4dp"
+                android:paddingStart="2dp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Requires the app’s wake lock permission. Normal timeout resumes when you leave the app."
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:paddingBottom="8dp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Compatibility"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="@color/primary"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="4dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/lifecycleMode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Lifecycle compatibility"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:gravity="center_vertical" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Auto checks for conflicting AndroidX classes. Surface cleanup is always enabled."
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:paddingBottom="8dp" />
+        </LinearLayout>
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Package"
+            android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:textColor="@color/primary"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="4dp" />
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/labelBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+            android:hint="App name (blank keeps original)"
+            android:layout_marginTop="8dp">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textNoSuggestions"
+                android:singleLine="true"
+                android:maxLength="64" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/suffixBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+            android:hint="Package suffix"
+            android:layout_marginTop="8dp">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/suffix"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textNoSuggestions"
+                android:singleLine="true"
+                android:maxLength="48" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/debug"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Enable debugging"
+            android:minHeight="48dp"
+            android:paddingEnd="4dp"
+            android:paddingStart="2dp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="For testing only. Debugging allows inspection of app data."
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:paddingBottom="8dp" />
+        <LinearLayout
+            android:id="@+id/diagnostics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Diagnostics"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="@color/primary"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="4dp" />
+            <TextView
+                android:id="@+id/shizukuStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Shizuku status"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:paddingBottom="8dp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/verbose"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="All session and display logs"
+                android:minHeight="48dp"
+                android:paddingEnd="4dp"
+                android:paddingStart="2dp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/lifecycleLog"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Session lifecycle logs"
+                android:minHeight="48dp"
+                android:paddingEnd="4dp"
+                android:paddingStart="2dp" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/displayLog"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Display state logs"
+                android:minHeight="48dp"
+                android:paddingEnd="4dp"
+                android:paddingStart="2dp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Additional runtime events appear in logcat under AutoMakerNav. Conversion logs can be exported separately."
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:paddingBottom="8dp" />
+        </LinearLayout>
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/remember"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Remember settings for this app"
+            android:minHeight="48dp"
+            android:paddingEnd="4dp"
+            android:paddingStart="2dp" />
+        <TextView
+            android:id="@+id/profile"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Saved locally when conversion starts."
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:paddingBottom="8dp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/restore"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Restore defaults"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:gravity="center_vertical" />
+    </LinearLayout>
+</LinearLayout>

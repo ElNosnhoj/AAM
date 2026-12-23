@@ -161,6 +161,9 @@
                         android:layout_marginTop="8dp"
                         android:text="@string/use_root"
                         android:visibility="gone" />
+                    <include
+                        android:id="@+id/advanced"
+                        layout="@layout/advanced_options" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

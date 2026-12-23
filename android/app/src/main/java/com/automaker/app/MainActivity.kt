@@ -23,6 +23,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.automaker.app.databinding.ActivityMainBinding
 import com.automaker.app.databinding.ItemSessionBinding
 import com.automaker.app.engine.InstalledApps
+import com.automaker.app.engine.AdvancedOptions
+import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import com.automaker.app.install.AttributedInstaller
 import com.automaker.app.install.BundleInstall
@@ -50,11 +52,15 @@ class PickerModel : ViewModel() {
     var gamepad: Boolean = false
     var useRoot: Boolean = false
     var rootChecked: Boolean = false
+    var profileId: String? = null
+    var report: String? = null
 }
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private val picker by viewModels<PickerModel>()
+    private var advanced: AdvancedPanel? = null
+    private var loadingProfile: Job? = null
     private var pendingSave: SessionSnapshot? = null
     private var pendingInstall: SessionSnapshot? = null
 
@@ -88,6 +94,19 @@ class MainActivity : AppCompatActivity() {
 
     private val storageAccess = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (picker.installedPackage != null) beginConvert()
+    }
+
+    private val exportReport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val report = picker.report
+        picker.report = null
+        if (uri != null && report != null) lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(report) }
+                }.isSuccess
+            }
+            snack(if (saved) "Conversion log saved" else "Could not save the conversion log")
+        }
     }
 
     private val saveApk = registerForActivityResult(
@@ -169,6 +188,13 @@ class MainActivity : AppCompatActivity() {
             else beginConvert()
         }
         val offersNavigation = resources.getBoolean(R.bool.offers_navigation)
+        if (offersNavigation) {
+            advanced = AdvancedPanel(binding.advanced, binding.renamePackage, binding.gamepad)
+            val previous = savedInstanceState?.getString("advancedOptions")
+            if (previous != null && picker.profileId != null) {
+                advanced?.restore(picker.profileId, JSONObject(previous))
+            }
+        }
         binding.kindNavigation.visibility = if (offersNavigation) View.VISIBLE else View.GONE
         if (!offersNavigation) picker.kind = "game"
         binding.kind.setOnCheckedChangeListener { _, checkedId ->
@@ -176,13 +202,24 @@ class MainActivity : AppCompatActivity() {
             showRenameNote()
         }
         if (offersNavigation && picker.kind == "navigation") binding.kindNavigation.isChecked = true
-        showSelection()
+        showSelection(loadProfile = picker.profileId == null)
+        showRenameNote()
         detectRootOption()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 (application as MakerApp).sessions.state.collect { render(it) }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        advanced?.let { outState.putString("advancedOptions", it.snapshot().toString()) }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        advanced?.refreshStatus()
     }
 
     private fun detectRootOption() {
@@ -261,6 +298,18 @@ class MainActivity : AppCompatActivity() {
         } else {
             picker.name ?: "app.apk"
         }
+        val kind = picker.kind
+        val rename = picker.renamePackage
+        val gamepad = picker.gamepad
+        val options = advanced?.read() ?: AdvancedOptions()
+        try {
+            options.validate(rename)
+        } catch (error: IllegalArgumentException) {
+            advanced?.showError()
+            snack(error.message.orEmpty())
+            return
+        }
+        advanced?.commit()
         binding.convert.isEnabled = false
         lifecycleScope.launch {
             var started = false
@@ -283,7 +332,7 @@ class MainActivity : AppCompatActivity() {
                         val skipStorage = allowMissingStorage &&
                             (Build.VERSION.SDK_INT < 30 || !Environment.isExternalStorageManager())
                         val notes = InstalledApps.export(this@MainActivity, installed, staging, skipStorage)
-                        (application as MakerApp).sessions.start(staging, name, picker.kind, picker.renamePackage, notes, picker.gamepad)
+                        (application as MakerApp).sessions.start(staging, name, kind, rename, notes, gamepad, options)
                         started = true
                     } else {
                         val source = uri ?: return@withContext "That file could not be read."
@@ -298,7 +347,7 @@ class MainActivity : AppCompatActivity() {
                                 return@withContext "That file is not an APK or XAPK."
                             }
                         }
-                        (application as MakerApp).sessions.start(staging, name, picker.kind, picker.renamePackage, gamepad = picker.gamepad)
+                        (application as MakerApp).sessions.start(staging, name, kind, rename, gamepad = gamepad, options = options)
                         started = true
                     }
                     null
@@ -333,6 +382,7 @@ class MainActivity : AppCompatActivity() {
     private fun showRenameNote() {
         val sideBySide = picker.renamePackage
         val navigation = picker.kind == "navigation"
+        advanced?.sync(navigation)
         binding.phoneNote.setText(if (sideBySide) R.string.change_phone_side else R.string.change_phone_title)
         binding.installNote.setText(if (sideBySide) R.string.install_note_side else R.string.install_note)
         binding.availabilityTitle.setText(if (navigation) R.string.change_navigation_title else R.string.change_game_title)
@@ -346,7 +396,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun showSelection() {
+    private fun showSelection(loadProfile: Boolean = true) {
         val name = picker.name
         binding.fileRow.visibility = if (name == null) View.GONE else View.VISIBLE
         binding.fileName.text = name.orEmpty()
@@ -358,6 +408,30 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.convert.isEnabled = name != null
+        val panel = advanced ?: return
+        if (!loadProfile) return
+        loadingProfile?.cancel()
+        picker.profileId = picker.installedPackage
+        val uri = picker.uri
+        if (uri == null) {
+            binding.convert.isEnabled = true
+            binding.advanced.root.visibility = View.VISIBLE
+            panel.select(picker.profileId)
+            return
+        }
+        binding.convert.isEnabled = false
+        binding.advanced.root.visibility = View.GONE
+        loadingProfile = lifecycleScope.launch {
+            val id = withContext(Dispatchers.IO) {
+                runCatching { contentResolver.openInputStream(uri)?.use { ProfileIdentity.read(it) } }
+                    .getOrNull() ?: "file:$uri"
+            }
+            if (picker.uri != uri) return@launch
+            picker.profileId = id
+            panel.select(id)
+            binding.advanced.root.visibility = View.VISIBLE
+            binding.convert.isEnabled = true
+        }
     }
 
     private fun render(sessions: List<SessionSnapshot>) {
@@ -444,6 +518,12 @@ class MainActivity : AppCompatActivity() {
         }
         binding.logScroll.visibility = if (showLog) View.VISIBLE else View.GONE
         binding.showLog.visibility = View.VISIBLE
+        binding.exportLog.visibility = if (showLog && advanced != null) View.VISIBLE else View.GONE
+        binding.exportLog.setOnClickListener {
+            picker.report = (listOf(session.packageName, session.status) + session.changes +
+                session.log + listOfNotNull(session.error)).joinToString("\n")
+            exportReport.launch("aam-${session.id.take(8)}.txt")
+        }
         binding.showLog.setText(if (showLog) R.string.hide_log else R.string.show_log)
         binding.showLog.setOnClickListener {
             if (session.id in openLogs) openLogs.remove(session.id) else openLogs.add(session.id)

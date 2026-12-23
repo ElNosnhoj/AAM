@@ -571,3 +571,14 @@ a:focus-visible,
 @media (prefers-reduced-motion: reduce) {
   .progress-bar.indeterminate { animation: none; width: 100%; left: 0; opacity: 0.7; }
 }
+
+#advanced { margin-top: 16px; border-top: 1px solid var(--outline-variant); }
+#advanced summary { cursor: pointer; color: var(--primary); font-weight: 600; padding: 16px 0 4px; }
+#advanced h3 { margin: 20px 0 8px; font-size: 1rem; }
+#advanced label:not(.setting) { display: flex; gap: 10px; align-items: center; padding: 8px 0; cursor: pointer; }
+#advanced input[type=checkbox] { margin: 0; width: 18px; height: 18px; flex: none; accent-color: var(--primary); }
+#advanced label:has(:disabled) { opacity: .6; }
+#advanced hr { border: 0; border-top: 1px solid var(--outline-variant); margin-top: 18px; }
+#advanced .support, #preview { overflow-wrap: anywhere; color: var(--on-surface-variant); font-weight: normal; }
+.setting { display: grid; gap: 6px; margin: 14px 0; font-weight: 500; }
+.setting input, .setting select { min-width: 0; width: 100%; padding: 11px; border-radius: 10px; border: 1px solid var(--outline); color: var(--on-surface); background: var(--surface); font: inherit; }

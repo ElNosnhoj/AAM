@@ -57,12 +57,20 @@ object ManifestPatcher {
         kind: String = "game",
         packageSuffix: String = "",
         gamepad: Boolean = false,
+        options: AdvancedOptions = AdvancedOptions(),
     ): List<String> {
         val navigation = kind == "navigation"
         val changes = ArrayList<String>()
         val application = manifest.applicationElement
             ?: throw IllegalStateException("AndroidManifest.xml has no <application> element.")
-        if (packageSuffix.isNotBlank()) renamePackage(manifest, packageSuffix, changes)
+        options.copy(suffix = packageSuffix).validate(packageSuffix.isNotEmpty())
+        if (packageSuffix.isNotBlank()) {
+            val name = manifest.packageName.orEmpty()
+            require(!name.endsWith(packageSuffix) && (name + packageSuffix).length <= 223) {
+                "Choose a different suffix. The resulting package must be unique and at most 223 characters."
+            }
+            renamePackage(manifest, packageSuffix, changes)
+        }
         if (removeInternalStamps(manifest) || markStandalone(application)) {
             changes.add("Removed the internal build stamp so the resigned package can be installed.")
         }
@@ -110,6 +118,25 @@ object ManifestPatcher {
             ensureExported(manifest, changes)
             ensureKeyboardProvider(manifest, application, changes)
         }
+        if (options.label.isNotBlank()) {
+            application.getOrCreateAndroidAttribute("label", 0x01010001).setValueAsString(options.label)
+            for (activity in activities(manifest)) {
+                if (activityContains(activity, LAUNCHER) || activityContains(activity, CAR_LAUNCHER)) {
+                    activity.getOrCreateAndroidAttribute("label", 0x01010001).setValueAsString(options.label)
+                }
+            }
+        }
+        if (options.debug) {
+            application.getOrCreateAndroidAttribute("debuggable", 0x0101000f).setValueAsBoolean(true)
+        }
+        val key = "com.automaker.nav.OPTIONS"
+        removeMeta(manifest, key, changes, null)
+        if (navigation) {
+            val meta = application.newElement(AndroidManifest.TAG_meta_data)
+            meta.getOrCreateAndroidAttribute(AndroidManifest.NAME_name, AndroidManifest.ID_name).setValueAsString(key)
+            meta.getOrCreateAndroidAttribute(AndroidManifest.NAME_value, AndroidManifest.ID_value)
+                .setValueAsString(options.runtime().toString())
+        }
         manifest.fixNamespaces()
         manifest.fixAttributeNames()
         val summary = ArrayList<String>()
@@ -118,6 +145,17 @@ object ManifestPatcher {
             else "Prepared as a parked game.",
         )
         summary.addAll(changes.filter { it.startsWith("Renamed the package") })
+        if (options.label.isNotBlank()) summary.add("App name set to ${options.label}.")
+        if (options.debug) summary.add("Debugging enabled. Use only for testing.")
+        if (navigation) {
+            val timeout = if (options.retentionMs == 1500) "1.5" else (options.retentionMs / 1000).toString()
+            val power = when {
+                !options.keepAwake -> "normal timeout"
+                options.chargingOnly -> "keep awake while charging"
+                else -> "keep awake while visible"
+            }
+            summary.add("Display retention ${timeout}s, $power. Lifecycle fix ${options.lifecycle.name.lowercase()}.")
+        }
         return summary
     }
 
